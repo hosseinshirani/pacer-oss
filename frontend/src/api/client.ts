@@ -188,16 +188,6 @@ export const api = {
     ids?: string;
     public_url?: string;
     use_standard_names?: boolean;
-    width_mm?: number;
-    height_mm?: number;
-    dpi?: number;
-    org_name?: string;
-    fields?: string[];
-    show_header?: boolean;
-    show_qr?: boolean;
-    qr_position?: "left" | "right";
-    show_footer_url?: boolean;
-    custom_footer?: string;
   }) => {
     const sp = new URLSearchParams();
     if (params?.q) sp.set("q", params.q);
@@ -206,16 +196,6 @@ export const api = {
     if (params?.ids) sp.set("ids", params.ids);
     if (params?.public_url) sp.set("public_url", params.public_url);
     if (params?.use_standard_names) sp.set("use_standard_names", "true");
-    if (params?.width_mm !== undefined) sp.set("width_mm", String(params.width_mm));
-    if (params?.height_mm !== undefined) sp.set("height_mm", String(params.height_mm));
-    if (params?.dpi !== undefined) sp.set("dpi", String(params.dpi));
-    if (params?.org_name !== undefined) sp.set("org_name", params.org_name);
-    if (params?.fields !== undefined) sp.set("fields", params.fields.join(","));
-    if (params?.show_header !== undefined) sp.set("show_header", String(params.show_header));
-    if (params?.show_qr !== undefined) sp.set("show_qr", String(params.show_qr));
-    if (params?.qr_position) sp.set("qr_position", params.qr_position);
-    if (params?.show_footer_url !== undefined) sp.set("show_footer_url", String(params.show_footer_url));
-    if (params?.custom_footer) sp.set("custom_footer", params.custom_footer);
     const qs = sp.toString();
     return request<DeviceLabelItem[]>(`/api/labels/devices${qs ? `?${qs}` : ""}`);
   },
@@ -228,15 +208,6 @@ export const api = {
     unlabeled_only?: boolean;
     public_url?: string;
     fold_gap_mm?: number;
-    width_mm?: number;
-    height_mm?: number;
-    dpi?: number;
-    org_name?: string;
-    show_qr?: boolean;
-    show_ports?: boolean;
-    show_class?: boolean;
-    show_brand?: boolean;
-    dual_end?: boolean;
   }) => {
     const sp = new URLSearchParams();
     if (params?.q) sp.set("q", params.q);
@@ -246,15 +217,6 @@ export const api = {
     if (params?.unlabeled_only) sp.set("unlabeled_only", "true");
     if (params?.public_url) sp.set("public_url", params.public_url);
     if (params?.fold_gap_mm !== undefined) sp.set("fold_gap_mm", String(params.fold_gap_mm));
-    if (params?.width_mm !== undefined) sp.set("width_mm", String(params.width_mm));
-    if (params?.height_mm !== undefined) sp.set("height_mm", String(params.height_mm));
-    if (params?.dpi !== undefined) sp.set("dpi", String(params.dpi));
-    if (params?.org_name !== undefined) sp.set("org_name", params.org_name);
-    if (params?.show_qr !== undefined) sp.set("show_qr", String(params.show_qr));
-    if (params?.show_ports !== undefined) sp.set("show_ports", String(params.show_ports));
-    if (params?.show_class !== undefined) sp.set("show_class", String(params.show_class));
-    if (params?.show_brand !== undefined) sp.set("show_brand", String(params.show_brand));
-    if (params?.dual_end !== undefined) sp.set("dual_end", String(params.dual_end));
     const qs = sp.toString();
     return request<CableLabelItem[]>(`/api/labels/cables${qs ? `?${qs}` : ""}`);
   },

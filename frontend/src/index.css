@@ -47,10 +47,16 @@
 }
 
 @media print {
+  @page {
+    size: 100mm 60mm;
+    margin: 0mm;
+  }
+
   html,
   body {
     margin: 0 !important;
     padding: 0 !important;
+    width: 100mm !important;
     background: #ffffff !important;
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
@@ -78,6 +84,8 @@
   }
 
   .tsc-label-sheet {
+    width: 100mm !important;
+    height: 60mm !important;
     box-sizing: border-box !important;
     background: #ffffff !important;
     color: #000000 !important;

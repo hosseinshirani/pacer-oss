@@ -46,8 +46,8 @@ jobs:
               assert client.post("/api/floorplans/seed-starter", headers=headers).status_code == 200
               assert client.post("/api/monitoring/boards/seed-lobby", headers=headers).status_code == 200
               assert client.get("/api/audit/report", headers=headers).status_code == 200
-              assert client.get("/api/labels/devices?width_mm=80&height_mm=50&dpi=300", headers=headers).status_code == 200
-              assert client.get("/api/labels/cables?width_mm=60&height_mm=30&dual_end=false", headers=headers).status_code == 200
+              assert client.get("/api/labels/devices", headers=headers).status_code == 200
+              assert client.get("/api/labels/cables", headers=headers).status_code == 200
           print("CI_BACKEND_SMOKE=PASSED")
           EOF
 

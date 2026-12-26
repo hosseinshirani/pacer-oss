@@ -81,7 +81,7 @@ flowchart LR
 | 🗺️ **Interactive Floor Plans** | Spatial cable topology on your own CAD maps | Upload PNG/JPG/SVG blueprints, draw nested/overlapping room zones mapped to NetBox Locations, auto-place devices, overlay physical cables, and run live reachability sweeps. |
 | 📺 **4K TV Monitoring Studio** | Always-on NOC & Lobby wallboards | Connects to Zabbix 6.4–8.0 for live KPI gauges, category walls (CCTVs, Printers, Switches, Servers, NVRs), incident logs, trend sparklines, and floor plan overlays with locked-down `tv_kiosk` accounts. |
 | 🩺 **Remote SSH & Bulk Ping** | Live Layer-3 diagnostics from the browser | Run Ping & Traceroute from the Pacer host or remotely via SSH from Cisco IOS/IOS-XE switches & MikroTik RouterOS routers, plus concurrent Bulk Ping sweeps (up to 200 devices) to catch NetBox status drift. |
-| 🏷️ **Customizable QR Label Studio** | Print-ready thermal & N-up sheet labels | Presets (`100×60mm` down to `50×30mm`) or custom `W×H mm`, **custom DPI (72–1200)**, drag-and-drop field reordering, Left/Right QR placement, dual-end or single cable flags with fold gap, **Multi-Label N-Up Sheet Grid** (e.g., `300×150mm` 3×2 = 6 labels/sheet), and raw **TSPL2** export. |
+| 🏷️ **QR & Thermal Label Studio** | Print-ready 100×60mm asset & cable labels | Calibrated for TSC TTP-244 PRO (203 DPI, 100×60mm): device asset tags, dual-end fold-over cable flag stickers with adjustable center fold gap, scannable vector QR codes, and raw **TSPL2** export. |
 | 🔐 **Multi-User RBAC & QR Resolver** | Granular access control + instant mobile lookup | Role presets (`admin`, `operator`, `viewer`, `tv_kiosk`), per-board kiosk scoping, and `/q/:device` + `/q/cable/:id` QR resolution endpoints. |
 
 ---

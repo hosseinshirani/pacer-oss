@@ -162,16 +162,6 @@ def list_device_labels(
     ids: str = Query(default=""),
     public_url: str = Query(default=""),
     use_standard_names: bool = Query(default=False),
-    width_mm: float = Query(default=100.0, ge=20.0, le=600.0),
-    height_mm: float = Query(default=60.0, ge=15.0, le=600.0),
-    dpi: int = Query(default=203, ge=72, le=1200),
-    org_name: str = Query(default="", max_length=60),
-    fields: str = Query(default="location,ip,model,rack,serial"),
-    show_header: bool = Query(default=True),
-    show_qr: bool = Query(default=True),
-    qr_position: str = Query(default="right"),
-    show_footer_url: bool = Query(default=True),
-    custom_footer: str = Query(default="", max_length=80),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> list[dict]:
@@ -184,7 +174,6 @@ def list_device_labels(
     base = (public_url.strip() or settings.public_base_url).rstrip("/")
     id_filter = {int(x) for x in ids.split(",") if x.strip().isdigit()}
     term = q.strip().lower()
-    field_list = [f.strip().lower() for f in fields.split(",") if f.strip()]
 
     out: list[dict] = []
     for d in all_devices:
@@ -237,19 +226,6 @@ def list_device_labels(
                     rack_pos=rack_pos,
                     serial=d.serial or d.asset_tag,
                     qr_url=qr_target,
-                    org_name=org_name,
-                    width_mm=width_mm,
-                    height_mm=height_mm,
-                    dpi=dpi,
-                    fields=field_list,
-                    show_header=show_header,
-                    show_qr=show_qr,
-                    qr_position=qr_position,
-                    show_footer_url=show_footer_url,
-                    custom_footer=custom_footer,
-                    asset_tag=d.asset_tag,
-                    site_name=d.site_name,
-                    status=d.status,
                 ),
             }
         )
@@ -269,15 +245,6 @@ def list_cable_labels(
     unlabeled_only: bool = Query(default=False),
     public_url: str = Query(default=""),
     fold_gap_mm: float = Query(default=12.0, ge=0.0, le=24.0),
-    width_mm: float = Query(default=100.0, ge=20.0, le=600.0),
-    height_mm: float = Query(default=60.0, ge=15.0, le=600.0),
-    dpi: int = Query(default=203, ge=72, le=1200),
-    org_name: str = Query(default="", max_length=60),
-    show_qr: bool = Query(default=True),
-    show_ports: bool = Query(default=True),
-    show_class: bool = Query(default=True),
-    show_brand: bool = Query(default=True),
-    dual_end: bool = Query(default=True),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> list[dict]:
@@ -325,15 +292,6 @@ def list_cable_labels(
                     port_b=row["side_b_port"],
                     qr_url=qr_target,
                     fold_gap_mm=fold_gap_mm,
-                    org_name=org_name,
-                    width_mm=width_mm,
-                    height_mm=height_mm,
-                    dpi=dpi,
-                    show_qr=show_qr,
-                    show_ports=show_ports,
-                    show_class=show_class,
-                    show_brand=show_brand,
-                    dual_end=dual_end,
                 ),
             }
         )
