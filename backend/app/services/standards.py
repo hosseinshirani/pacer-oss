@@ -215,8 +215,8 @@ def build_device_tspl(
     """
     Generate native TSPL2 commands for any thermal label size (30x20mm to 150x120mm) at any custom DPI (72-1200).
     """
-    w_mm = max(30.0, min(150.0, float(width_mm)))
-    h_mm = max(20.0, min(120.0, float(height_mm)))
+    w_mm = max(20.0, min(600.0, float(width_mm)))
+    h_mm = max(15.0, min(600.0, float(height_mm)))
     dpi_val = max(72, min(1200, int(dpi)))
     dpmm = max(3.0, min(48.0, dpi_val / 25.4))
     w_dots = int(round(w_mm * dpmm))
@@ -330,8 +330,8 @@ def build_cable_tspl(
     Generate native TSPL2 commands for cable flag stickers (dual-end 2x per label or single 1x per label)
     at any supported millimeter size and custom DPI (72-1200).
     """
-    w_mm = max(40.0, min(150.0, float(width_mm)))
-    h_mm = max(20.0, min(120.0, float(height_mm)))
+    w_mm = max(20.0, min(600.0, float(width_mm)))
+    h_mm = max(15.0, min(600.0, float(height_mm)))
     dpi_val = max(72, min(1200, int(dpi)))
     dpmm = max(3.0, min(48.0, dpi_val / 25.4))
     dpmm_i = max(4, int(round(dpmm)))

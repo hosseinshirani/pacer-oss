@@ -69,14 +69,34 @@ const SIZE_PRESETS: LabelPreset[] = [
 
 const SHEET_PRESETS: SheetPreset[] = [
   {
+    id: "400x200",
+    label: "400 × 200 mm · 2×2 (4 Large Labels)",
+    sheetWidthMm: 400,
+    sheetHeightMm: 200,
+    cols: 2,
+    rows: 2,
+    marginMm: 4,
+    gapMm: 4,
+  },
+  {
     id: "300x150",
-    label: "300 × 150 mm (Wide Label Sheet)",
+    label: "300 × 150 mm · 3×2 (6 Labels)",
     sheetWidthMm: 300,
     sheetHeightMm: 150,
     cols: 3,
     rows: 2,
     marginMm: 4,
     gapMm: 3,
+  },
+  {
+    id: "100x60_2x2",
+    label: "100 × 60 mm · 2×2 (4 Mini Labels)",
+    sheetWidthMm: 100,
+    sheetHeightMm: 60,
+    cols: 2,
+    rows: 2,
+    marginMm: 2,
+    gapMm: 2,
   },
   {
     id: "a4_portrait",
@@ -191,11 +211,11 @@ function loadSavedConfig(): LabelDesignConfig {
     return {
       ...DEFAULT_CONFIG,
       ...parsed,
-      widthMm: Math.max(30, Math.min(150, Number(parsed.widthMm) || 100)),
-      heightMm: Math.max(20, Math.min(120, Number(parsed.heightMm) || 60)),
+      widthMm: Math.max(20, Math.min(600, Number(parsed.widthMm) || 100)),
+      heightMm: Math.max(15, Math.min(600, Number(parsed.heightMm) || 60)),
       dpi: Math.max(72, Math.min(1200, Number(parsed.dpi) || 203)),
-      sheetWidthMm: Math.max(60, Math.min(600, Number(parsed.sheetWidthMm) || 300)),
-      sheetHeightMm: Math.max(40, Math.min(600, Number(parsed.sheetHeightMm) || 150)),
+      sheetWidthMm: Math.max(30, Math.min(600, Number(parsed.sheetWidthMm) || 300)),
+      sheetHeightMm: Math.max(20, Math.min(600, Number(parsed.sheetHeightMm) || 150)),
       sheetCols: Math.max(1, Math.min(12, Number(parsed.sheetCols) || 3)),
       sheetRows: Math.max(1, Math.min(12, Number(parsed.sheetRows) || 2)),
       sheetMarginMm: Math.max(0, Math.min(30, Number(parsed.sheetMarginMm) ?? 4)),
@@ -283,9 +303,9 @@ function DeviceThermalCard({
 }) {
   const siteLoc = [item.site_code, item.location_name].filter(Boolean).join(" / ") || "—";
   const rackPos = [item.rack_name, item.rack_position].filter(Boolean).join(" · ") || "—";
-  const scale = Math.max(0.5, Math.min(1.25, Math.min(widthMm / 100, heightMm / 60)));
+  const scale = Math.max(0.45, Math.min(2.6, Math.min(widthMm / 100, heightMm / 60)));
   const compact = widthMm < 75 || heightMm < 45;
-  const qrSizeMm = Math.max(10, Math.min(34, Math.min(heightMm * 0.48, widthMm * 0.28)));
+  const qrSizeMm = Math.max(10, Math.min(75, Math.min(heightMm * 0.48, widthMm * 0.28)));
 
   const fieldTextMap: Record<DeviceFieldKey, string> = {
     location: `LOC : ${siteLoc}`,
@@ -464,8 +484,8 @@ function CableThermalCard({
 }) {
   const safeGap = Math.max(0, Math.min(Math.round(widthMm * 0.32), cfg.foldGapMm));
   const halfHeightMm = cfg.dualEnd ? (heightMm - 6) / 2 : heightMm - 4;
-  const scale = Math.max(0.5, Math.min(1.15, Math.min(widthMm / 100, halfHeightMm / 27)));
-  const qrSizeMm = Math.max(10, Math.min(24, halfHeightMm * 0.72));
+  const scale = Math.max(0.45, Math.min(2.4, Math.min(widthMm / 100, halfHeightMm / 27)));
+  const qrSizeMm = Math.max(9, Math.min(65, halfHeightMm * 0.72));
 
   const renderHalf = (endTag: "END A" | "END B" | "CABLE") => (
     <div
@@ -744,8 +764,8 @@ export function LabelsStudioPage() {
   const loadData = () => {
     setLoading(true);
     setError(null);
-    const tsplW = Math.max(30, Math.min(150, effSize.w));
-    const tsplH = Math.max(20, Math.min(120, effSize.h));
+    const tsplW = Math.max(20, Math.min(600, effSize.w));
+    const tsplH = Math.max(15, Math.min(600, effSize.h));
     if (mode === "devices") {
       api
         .getDeviceLabels({
@@ -783,7 +803,7 @@ export function LabelsStudioPage() {
           unlabeled_only: unlabeledOnly || undefined,
           public_url: publicUrl || undefined,
           fold_gap_mm: cfg.foldGapMm,
-          width_mm: Math.max(40, tsplW),
+          width_mm: tsplW,
           height_mm: tsplH,
           dpi: cfg.dpi,
           org_name: cfg.orgName,
@@ -965,6 +985,11 @@ export function LabelsStudioPage() {
     cfg.layoutMode === "sheet" && sheetCount > 0 && !cfg.repeatToFillSheet
       ? Math.max(0, labelsPerSheet - lastSheetCount)
       : 0;
+  const singlePreviewScale = Math.min(
+    1,
+    400 / (effSize.w * 3.78),
+    360 / (effSize.h * 3.78)
+  );
   const sheetPreviewScale = Math.min(
     0.92,
     400 / (cfg.sheetWidthMm * 3.78),
@@ -1187,13 +1212,13 @@ export function LabelsStudioPage() {
                 <div className="flex items-center gap-1 font-mono">
                   <input
                     type="number"
-                    min={30}
-                    max={150}
+                    min={20}
+                    max={600}
                     value={cfg.widthMm}
                     onChange={(e) =>
                       setCfg((p) => ({
                         ...p,
-                        widthMm: Math.max(30, Math.min(150, Number(e.target.value) || 30)),
+                        widthMm: Math.max(20, Math.min(600, Number(e.target.value) || 20)),
                       }))
                     }
                     className="noc-input w-16 py-1.5 text-center text-xs"
@@ -1202,13 +1227,13 @@ export function LabelsStudioPage() {
                   <span className="text-slate-500">×</span>
                   <input
                     type="number"
-                    min={20}
-                    max={120}
+                    min={15}
+                    max={600}
                     value={cfg.heightMm}
                     onChange={(e) =>
                       setCfg((p) => ({
                         ...p,
-                        heightMm: Math.max(20, Math.min(120, Number(e.target.value) || 20)),
+                        heightMm: Math.max(15, Math.min(600, Number(e.target.value) || 15)),
                       }))
                     }
                     className="noc-input w-16 py-1.5 text-center text-xs"
@@ -1247,32 +1272,32 @@ export function LabelsStudioPage() {
                 <div className="flex items-center gap-1 font-mono">
                   <input
                     type="number"
-                    min={60}
+                    min={30}
                     max={600}
                     value={cfg.sheetWidthMm}
                     onChange={(e) =>
                       setCfg((p) => ({
                         ...p,
-                        sheetWidthMm: Math.max(60, Math.min(600, Number(e.target.value) || 300)),
+                        sheetWidthMm: Math.max(30, Math.min(600, Number(e.target.value) || 30)),
                       }))
                     }
                     className="noc-input w-16 py-1.5 text-center text-xs"
-                    title="Paper Width (mm)"
+                    title="Paper/Label Stock Width (mm)"
                   />
                   <span className="text-slate-500">×</span>
                   <input
                     type="number"
-                    min={40}
+                    min={20}
                     max={600}
                     value={cfg.sheetHeightMm}
                     onChange={(e) =>
                       setCfg((p) => ({
                         ...p,
-                        sheetHeightMm: Math.max(40, Math.min(600, Number(e.target.value) || 150)),
+                        sheetHeightMm: Math.max(20, Math.min(600, Number(e.target.value) || 20)),
                       }))
                     }
                     className="noc-input w-16 py-1.5 text-center text-xs"
-                    title="Paper Height (mm)"
+                    title="Paper/Label Stock Height (mm)"
                   />
                   <span className="text-slate-500">mm</span>
                 </div>
@@ -2050,22 +2075,50 @@ export function LabelsStudioPage() {
                   <div className="py-12 text-xs text-slate-500">Select items to preview sheet</div>
                 )
               ) : mode === "devices" && activeDevicePreview ? (
-                <div className="shadow-2xl ring-1 ring-slate-700">
-                  <DeviceThermalCard
-                    item={activeDevicePreview}
-                    cfg={cfg}
-                    widthMm={effSize.w}
-                    heightMm={effSize.h}
-                  />
+                <div
+                  style={{
+                    width: `${Math.round(effSize.w * 3.78 * singlePreviewScale)}px`,
+                    height: `${Math.round(effSize.h * 3.78 * singlePreviewScale)}px`,
+                    overflow: "hidden",
+                  }}
+                  className="shadow-2xl ring-1 ring-slate-700"
+                >
+                  <div
+                    style={{
+                      transform: `scale(${singlePreviewScale})`,
+                      transformOrigin: "top left",
+                    }}
+                  >
+                    <DeviceThermalCard
+                      item={activeDevicePreview}
+                      cfg={cfg}
+                      widthMm={effSize.w}
+                      heightMm={effSize.h}
+                    />
+                  </div>
                 </div>
               ) : mode === "cables" && activeCablePreview ? (
-                <div className="shadow-2xl ring-1 ring-slate-700">
-                  <CableThermalCard
-                    item={activeCablePreview}
-                    cfg={cfg}
-                    widthMm={effSize.w}
-                    heightMm={effSize.h}
-                  />
+                <div
+                  style={{
+                    width: `${Math.round(effSize.w * 3.78 * singlePreviewScale)}px`,
+                    height: `${Math.round(effSize.h * 3.78 * singlePreviewScale)}px`,
+                    overflow: "hidden",
+                  }}
+                  className="shadow-2xl ring-1 ring-slate-700"
+                >
+                  <div
+                    style={{
+                      transform: `scale(${singlePreviewScale})`,
+                      transformOrigin: "top left",
+                    }}
+                  >
+                    <CableThermalCard
+                      item={activeCablePreview}
+                      cfg={cfg}
+                      widthMm={effSize.w}
+                      heightMm={effSize.h}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="py-12 text-xs text-slate-500">Select an item to preview label</div>
