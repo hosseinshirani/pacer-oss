@@ -1,0 +1,94 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pacer-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pacer}
+      POSTGRES_USER: ${POSTGRES_USER:-pacer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pacer_change_me}
+    volumes:
+      - pacer_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pacer} -d ${POSTGRES_DB:-pacer}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - pacer_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: pacer-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pacer}:${POSTGRES_PASSWORD:-pacer_change_me}@db:5432/${POSTGRES_DB:-pacer}
+      NETBOX_URL: ${NETBOX_URL:-}
+      NETBOX_API_TOKEN: ${NETBOX_API_TOKEN:-}
+      NETBOX_WRITE_TOKEN: ${NETBOX_WRITE_TOKEN:-}
+      NETBOX_AUTH_SCHEME: ${NETBOX_AUTH_SCHEME:-auto}
+      NETBOX_VERIFY_SSL: ${NETBOX_VERIFY_SSL:-true}
+      NETBOX_TIMEOUT_SECONDS: ${NETBOX_TIMEOUT_SECONDS:-30}
+      NETBOX_PAGE_SIZE: ${NETBOX_PAGE_SIZE:-250}
+      PACER_AUTH_ENABLED: ${PACER_AUTH_ENABLED:-true}
+      PACER_AUTH_USERNAME: ${PACER_AUTH_USERNAME:-admin}
+      PACER_AUTH_PASSWORD: ${PACER_AUTH_PASSWORD:-change_me_admin_password}
+      PACER_AUTH_SECRET: ${PACER_AUTH_SECRET:-}
+      PACER_PUBLIC_URL: ${PACER_PUBLIC_URL:-http://localhost:8088}
+      ORG_NAME: ${ORG_NAME:-Pacer NOC}
+      NETWORK_SSH_USERNAME: ${NETWORK_SSH_USERNAME:-}
+      NETWORK_SSH_PASSWORD: ${NETWORK_SSH_PASSWORD:-}
+      NETWORK_SSH_ENABLE_PASSWORD: ${NETWORK_SSH_ENABLE_PASSWORD:-}
+      NETWORK_SSH_PORT: ${NETWORK_SSH_PORT:-22}
+      NETWORK_SSH_TIMEOUT: ${NETWORK_SSH_TIMEOUT:-15}
+      ZABBIX_URL: ${ZABBIX_URL:-}
+      ZABBIX_API_TOKEN: ${ZABBIX_API_TOKEN:-}
+      ZABBIX_VERIFY_SSL: ${ZABBIX_VERIFY_SSL:-false}
+      ZABBIX_TIMEOUT_SECONDS: ${ZABBIX_TIMEOUT_SECONDS:-15}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8088,http://localhost:5173}
+      SWITCH_ROLE_KEYWORDS: ${SWITCH_ROLE_KEYWORDS:-switch,core,distribution,aggregation,access,tor,router,firewall}
+      CORE_ROLE_KEYWORDS: ${CORE_ROLE_KEYWORDS:-core,backbone,border,core-switch,core-router}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - pacer_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: pacer-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${PACER_HTTP_PORT:-8088}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - pacer_net
+
+volumes:
+  pacer_pgdata:
+    name: pacer_pgdata
+
+networks:
+  pacer_net:
+    name: pacer_net
+    driver: bridge

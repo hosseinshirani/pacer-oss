@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #090d16;
+    color: #e2e8f0;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0b1120;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #243044;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #334155;
+  }
+}
+
+.noc-card {
+  @apply rounded-lg border border-slate-800/90 bg-noc-surface;
+}
+
+.noc-input {
+  @apply rounded-md border border-slate-700/80 bg-noc-bg px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500/40;
+}
+
+/* =========================================================================
+   TSC TTP-244 PRO (100mm x 60mm, 203 DPI) Thermal Label Print Calibration
+   ========================================================================= */
+.tsc-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  shape-rendering: crispEdges;
+}
+
+.tsc-print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: 100mm 60mm;
+    margin: 0mm;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .noc-main-shell {
+    padding-left: 0 !important;
+    display: block !important;
+  }
+
+  .noc-main-content {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .tsc-print-only {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .tsc-label-sheet {
+    width: 100mm !important;
+    height: 60mm !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: hidden !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .tsc-label-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}
