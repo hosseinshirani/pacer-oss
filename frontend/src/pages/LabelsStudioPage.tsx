@@ -1010,8 +1010,8 @@ export function LabelsStudioPage() {
     return (
       <div
         style={{
-          width: `${cfg.sheetWidthMm}mm`,
-          height: `${cfg.sheetHeightMm}mm`,
+          width: isScreenPreview ? `${cfg.sheetWidthMm}mm` : "100%",
+          height: isScreenPreview ? `${cfg.sheetHeightMm}mm` : "100%",
           padding: `${cfg.sheetMarginMm}mm`,
           boxSizing: "border-box",
           backgroundColor: "#ffffff",
@@ -1080,9 +1080,23 @@ export function LabelsStudioPage() {
     <div>
       <style>{`
         @media print {
-          @page { size: ${printPageW}mm ${printPageH}mm; margin: 0mm; }
-          html, body { width: ${printPageW}mm !important; }
-          .tsc-label-sheet { width: ${printPageW}mm !important; height: ${printPageH}mm !important; }
+          @page {
+            size: ${printPageW}mm ${printPageH}mm;
+            margin: 0mm;
+          }
+          html, body {
+            width: 100% !important;
+            height: 100% !important;
+          }
+          .tsc-print-only {
+            width: 100% !important;
+          }
+          .tsc-label-sheet {
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: ${printPageW}mm !important;
+            max-height: ${printPageH}mm !important;
+          }
         }
       `}</style>
 
@@ -1240,6 +1254,20 @@ export function LabelsStudioPage() {
                     title="Height (mm)"
                   />
                   <span className="text-slate-500">mm</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCfg((p) => ({
+                        ...p,
+                        widthMm: p.heightMm,
+                        heightMm: p.widthMm,
+                      }))
+                    }
+                    title="Swap Portrait / Landscape"
+                    className="ml-1 rounded border border-slate-700 bg-noc-bg px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                  >
+                    ⇄ {cfg.widthMm >= cfg.heightMm ? "Landscape" : "Portrait"}
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1300,6 +1328,22 @@ export function LabelsStudioPage() {
                     title="Paper/Label Stock Height (mm)"
                   />
                   <span className="text-slate-500">mm</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCfg((p) => ({
+                        ...p,
+                        sheetWidthMm: p.sheetHeightMm,
+                        sheetHeightMm: p.sheetWidthMm,
+                        sheetCols: p.sheetRows,
+                        sheetRows: p.sheetCols,
+                      }))
+                    }
+                    title="Swap Portrait / Landscape"
+                    className="ml-1 rounded border border-slate-700 bg-noc-bg px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200"
+                  >
+                    ⇄ {cfg.sheetWidthMm >= cfg.sheetHeightMm ? "Landscape" : "Portrait"}
+                  </button>
                 </div>
               </div>
             )}
@@ -2145,12 +2189,12 @@ export function LabelsStudioPage() {
           : mode === "devices"
             ? printDevicesList.map((d) => (
                 <div key={d.id} className="tsc-label-sheet">
-                  <DeviceThermalCard item={d} cfg={cfg} widthMm={effSize.w} heightMm={effSize.h} />
+                  <DeviceThermalCard item={d} cfg={cfg} widthMm={effSize.w} heightMm={effSize.h} fillParent />
                 </div>
               ))
             : printCablesList.map((c) => (
                 <div key={c.id} className="tsc-label-sheet">
-                  <CableThermalCard item={c} cfg={cfg} widthMm={effSize.w} heightMm={effSize.h} />
+                  <CableThermalCard item={c} cfg={cfg} widthMm={effSize.w} heightMm={effSize.h} fillParent />
                 </div>
               ))}
       </div>
