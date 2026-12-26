@@ -35,7 +35,7 @@ Pacer is an open-source Network Operations Center (NOC) companion built on top o
 1. **Clone and configure `.env`:**
 
    ```bash
-   git clone https://github.com/<your-username>/pacer-oss.git
+   git clone https://github.com/hosseinshirani/pacer-oss.git
    cd pacer-oss
    cp .env.example .env
    ```
