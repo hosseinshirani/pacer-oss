@@ -195,6 +195,7 @@ export const api = {
     fields?: string[];
     show_header?: boolean;
     show_qr?: boolean;
+    qr_position?: "left" | "right";
     show_footer_url?: boolean;
     custom_footer?: string;
   }) => {
@@ -212,6 +213,7 @@ export const api = {
     if (params?.fields !== undefined) sp.set("fields", params.fields.join(","));
     if (params?.show_header !== undefined) sp.set("show_header", String(params.show_header));
     if (params?.show_qr !== undefined) sp.set("show_qr", String(params.show_qr));
+    if (params?.qr_position) sp.set("qr_position", params.qr_position);
     if (params?.show_footer_url !== undefined) sp.set("show_footer_url", String(params.show_footer_url));
     if (params?.custom_footer) sp.set("custom_footer", params.custom_footer);
     const qs = sp.toString();

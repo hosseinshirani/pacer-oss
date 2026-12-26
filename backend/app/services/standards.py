@@ -205,6 +205,7 @@ def build_device_tspl(
     fields: list[str] | tuple[str, ...] | None = None,
     show_header: bool = True,
     show_qr: bool = True,
+    qr_position: str = "right",
     show_footer_url: bool = True,
     custom_footer: str = "",
     asset_tag: str = "",
@@ -212,20 +213,23 @@ def build_device_tspl(
     status: str = "",
 ) -> str:
     """
-    Generate native TSPL2 commands for any thermal label size (30x20mm to 150x120mm) at 203 or 300 DPI.
+    Generate native TSPL2 commands for any thermal label size (30x20mm to 150x120mm) at any custom DPI (72-1200).
     """
     w_mm = max(30.0, min(150.0, float(width_mm)))
     h_mm = max(20.0, min(120.0, float(height_mm)))
-    dpmm = 12 if int(dpi) >= 300 else 8  # 203 DPI = 8 dots/mm, 300 DPI = 12 dots/mm
+    dpi_val = max(72, min(1200, int(dpi)))
+    dpmm = max(3.0, min(48.0, dpi_val / 25.4))
     w_dots = int(round(w_mm * dpmm))
     h_dots = int(round(h_mm * dpmm))
     pad = max(8, int(round(2.0 * dpmm)))
+    dpmm_i = max(4, int(round(dpmm)))
 
     brand = _tspl_escape((org_name or get_settings().org_name or "PACER NOC").upper())[:28]
     h = _tspl_escape(hostname)[:28]
     rl = _tspl_escape(role)[:20]
     q = _tspl_escape(qr_url)
     footer_text = _tspl_escape(custom_footer or (qr_url if show_footer_url else ""))
+    qr_left = (qr_position or "right").lower() == "left"
 
     field_values = {
         "location": f"LOC : {_tspl_escape(site_loc or '—')}",
@@ -243,32 +247,34 @@ def build_device_tspl(
     compact = w_mm < 75 or h_mm < 45
     header_h = int(round((6.5 if compact else 7.5) * dpmm)) if show_header else 0
     footer_h = int(round((4.5 if compact else 5.5) * dpmm)) if footer_text else 0
+    qr_area = int(round((18.0 if compact else 27.0) * dpmm)) if show_qr else 0
+    text_x = pad + dpmm_i * 2 + (qr_area + dpmm_i if (show_qr and qr_left) else 0)
 
     lines = [
         f"SIZE {w_mm:g} mm, {h_mm:g} mm",
         "GAP 2 mm, 0 mm",
         "DIRECTION 1",
         "CLS",
-        f"BOX {pad},{pad},{w_dots - pad},{h_dots - pad},{max(2, dpmm // 3)}",
+        f"BOX {pad},{pad},{w_dots - pad},{h_dots - pad},{max(2, dpmm_i // 3)}",
     ]
 
-    cur_y = pad + max(6, dpmm)
+    cur_y = pad + max(6, dpmm_i)
     if show_header:
         hdr_font = "2" if compact else "3"
-        lines.append(f'TEXT {pad + dpmm * 2},{cur_y},"{hdr_font}",0,1,1,"{brand[:18 if compact else 28]}"')
+        lines.append(f'TEXT {pad + dpmm_i * 2},{cur_y},"{hdr_font}",0,1,1,"{brand[:18 if compact else 28]}"')
         if not compact and rl:
             lines.append(f'TEXT {int(w_dots * 0.64)},{cur_y + 2},"2",0,1,1,"{rl}"')
         bar_y = pad + header_h
-        lines.append(f"BAR {pad},{bar_y},{w_dots - 2 * pad},{max(2, dpmm // 3)}")
+        lines.append(f"BAR {pad},{bar_y},{w_dots - 2 * pad},{max(2, dpmm_i // 3)}")
         cur_y = bar_y + max(8, int(1.5 * dpmm))
 
     # Hostname
     host_font = "3" if compact else "4"
-    lines.append(f'TEXT {pad + dpmm * 2},{cur_y},"{host_font}",0,1,1,"{h[:20 if compact else 28]}"')
+    lines.append(f'TEXT {text_x},{cur_y},"{host_font}",0,1,1,"{h[:20 if compact else 28]}"')
     cur_y += int(round((5.0 if compact else 6.8) * dpmm))
 
-    # Dynamic data rows
-    body_bottom = h_dots - pad - footer_h - dpmm
+    # Dynamic data rows (respecting exact user-chosen field order)
+    body_bottom = h_dots - pad - footer_h - dpmm_i
     row_font = "1" if compact else "2"
     max_chars = 24 if compact else (30 if show_qr else 44)
     if data_lines and body_bottom > cur_y:
@@ -277,14 +283,14 @@ def build_device_tspl(
         for row_text in data_lines:
             if cur_y + int(2.2 * dpmm) > body_bottom:
                 break
-            lines.append(f'TEXT {pad + dpmm * 2},{cur_y},"{row_font}",0,1,1,"{row_text[:max_chars]}"')
+            lines.append(f'TEXT {text_x},{cur_y},"{row_font}",0,1,1,"{row_text[:max_chars]}"')
             cur_y += step_y
 
-    # QR code positioned cleanly on the right side
+    # QR code positioned cleanly on the left or right side
     if show_qr and q:
-        qr_cell = 3 if (w_mm < 65 or h_mm < 38) else (4 if compact else (6 if dpmm == 8 else 8))
-        qr_area = int(round((18.0 if compact else 27.0) * dpmm))
-        qr_x = max(pad + dpmm * 2, w_dots - pad - qr_area - dpmm)
+        qr_scale = max(1, int(round(dpmm / 8.0)))
+        qr_cell = max(2, (3 if (w_mm < 65 or h_mm < 38) else (4 if compact else 6)) * qr_scale)
+        qr_x = (pad + dpmm_i * 2) if qr_left else max(pad + dpmm_i * 2, w_dots - pad - qr_area - dpmm_i)
         qr_y = pad + header_h + max(6, int(round(2.5 * dpmm)))
         lines.append(f'QRCODE {qr_x},{qr_y},M,{qr_cell},A,0,M2,S7,"{q}"')
 
@@ -293,7 +299,7 @@ def build_device_tspl(
         f_bar_y = h_dots - pad - footer_h
         lines.append(f"BAR {pad},{f_bar_y},{w_dots - 2 * pad},2")
         lines.append(
-            f'TEXT {pad + dpmm * 2},{f_bar_y + max(4, dpmm // 2)},"1",0,1,1,"{footer_text[:34 if compact else 54]}"'
+            f'TEXT {pad + dpmm_i * 2},{f_bar_y + max(4, dpmm_i // 2)},"1",0,1,1,"{footer_text[:34 if compact else 54]}"'
         )
 
     lines.append(f"PRINT 1,{max(1, copies)}")
@@ -322,11 +328,13 @@ def build_cable_tspl(
 ) -> str:
     """
     Generate native TSPL2 commands for cable flag stickers (dual-end 2x per label or single 1x per label)
-    at any supported millimeter size and 203/300 DPI.
+    at any supported millimeter size and custom DPI (72-1200).
     """
     w_mm = max(40.0, min(150.0, float(width_mm)))
     h_mm = max(20.0, min(120.0, float(height_mm)))
-    dpmm = 12 if int(dpi) >= 300 else 8
+    dpi_val = max(72, min(1200, int(dpi)))
+    dpmm = max(3.0, min(48.0, dpi_val / 25.4))
+    dpmm_i = max(4, int(round(dpmm)))
     w_dots = int(round(w_mm * dpmm))
     h_dots = int(round(h_mm * dpmm))
     pad = max(8, int(round(1.8 * dpmm)))
@@ -348,18 +356,18 @@ def build_cable_tspl(
         y1 = y0 + block_h
         compact = block_h < int(24 * dpmm) or w_mm < 75
         out = [
-            f"BOX {pad},{y0},{w_dots - pad},{y1},{max(2, dpmm // 3)}",
-            f'TEXT {pad + dpmm},{y0 + dpmm},"{ "2" if compact else "3" }",0,1,1,"{lbl}"',
+            f"BOX {pad},{y0},{w_dots - pad},{y1},{max(2, dpmm_i // 3)}",
+            f'TEXT {pad + dpmm_i},{y0 + dpmm_i},"{ "2" if compact else "3" }",0,1,1,"{lbl}"',
         ]
         cy = y0 + int(round((4.2 if compact else 6.0) * dpmm))
         if show_class:
-            out.append(f'TEXT {pad + dpmm},{cy},"1",0,1,1,"[{cls} | {end_tag}]"')
+            out.append(f'TEXT {pad + dpmm_i},{cy},"1",0,1,1,"[{cls} | {end_tag}]"')
             cy += int(round(3.2 * dpmm))
-        out.append(f'TEXT {pad + dpmm},{cy},"{ "1" if compact else "2" }",0,1,1,"{a_line[:18 if compact else 24]}"')
+        out.append(f'TEXT {pad + dpmm_i},{cy},"{ "1" if compact else "2" }",0,1,1,"{a_line[:18 if compact else 24]}"')
         cy += int(round((3.0 if compact else 4.2) * dpmm))
-        out.append(f'TEXT {pad + dpmm},{cy},"{ "1" if compact else "2" }",0,1,1,"{b_line[:18 if compact else 24]}"')
-        if show_brand and y1 - (cy + int(3.0 * dpmm)) > dpmm:
-            out.append(f'TEXT {pad + dpmm},{y1 - int(3.5 * dpmm)},"1",0,1,1,"{brand}"')
+        out.append(f'TEXT {pad + dpmm_i},{cy},"{ "1" if compact else "2" }",0,1,1,"{b_line[:18 if compact else 24]}"')
+        if show_brand and y1 - (cy + int(3.0 * dpmm)) > dpmm_i:
+            out.append(f'TEXT {pad + dpmm_i},{y1 - int(3.5 * dpmm)},"1",0,1,1,"{brand}"')
 
         if gap_dots > 0:
             tick = max(8, int(1.6 * dpmm))
@@ -372,12 +380,13 @@ def build_cable_tspl(
                 ]
             )
 
-        out.append(f'TEXT {right_start + dpmm},{y0 + dpmm * 2},"2",0,1,1,"{lbl}"')
+        out.append(f'TEXT {right_start + dpmm_i},{y0 + dpmm_i * 2},"2",0,1,1,"{lbl}"')
         if show_class:
-            out.append(f'TEXT {right_start + dpmm},{y0 + int(5.5 * dpmm)},"1",0,1,1,"{end_tag}"')
+            out.append(f'TEXT {right_start + dpmm_i},{y0 + int(5.5 * dpmm)},"1",0,1,1,"{end_tag}"')
         if show_qr and q:
-            qr_cell = 3 if compact else (4 if dpmm == 8 else 6)
-            qr_x = max(right_start + dpmm, w_dots - pad - int((16 if compact else 20) * dpmm))
+            qr_scale = max(1, int(round(dpmm / 8.0)))
+            qr_cell = max(2, (3 if compact else 4) * qr_scale)
+            qr_x = max(right_start + dpmm_i, w_dots - pad - int((16 if compact else 20) * dpmm))
             out.append(f'QRCODE {qr_x},{y0 + int(3.5 * dpmm)},M,{qr_cell},A,0,M2,S7,"{q}"')
         return out
 

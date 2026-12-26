@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowDown,
+  ArrowUp,
   Cable,
   Check,
   Download,
+  GripVertical,
+  LayoutGrid,
   Printer,
   QrCode,
   RefreshCw,
@@ -11,11 +15,15 @@ import {
   Search,
   Server,
   Sliders,
+  X,
 } from "lucide-react";
 import { api } from "../api/client";
 import type { CableLabelItem, DeviceFilters, DeviceLabelItem } from "../types";
 
 type StudioMode = "devices" | "cables";
+type LayoutMode = "single" | "sheet";
+type PreviewTab = "label" | "sheet";
+type QrPosition = "right" | "left";
 
 type DeviceFieldKey =
   | "location"
@@ -34,6 +42,17 @@ interface LabelPreset {
   heightMm: number;
 }
 
+interface SheetPreset {
+  id: string;
+  label: string;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+  cols: number;
+  rows: number;
+  marginMm: number;
+  gapMm: number;
+}
+
 const SIZE_PRESETS: LabelPreset[] = [
   { id: "100x60", label: "100 × 60 mm (Standard / Dual Cable)", widthMm: 100, heightMm: 60 },
   { id: "100x80", label: "100 × 80 mm (Large Server / Rack)", widthMm: 100, heightMm: 80 },
@@ -41,6 +60,49 @@ const SIZE_PRESETS: LabelPreset[] = [
   { id: "70x40", label: "70 × 40 mm (Compact Switch)", widthMm: 70, heightMm: 40 },
   { id: "60x30", label: "60 × 30 mm (Mini / Single Cable)", widthMm: 60, heightMm: 30 },
   { id: "50x30", label: "50 × 30 mm (Micro Asset)", widthMm: 50, heightMm: 30 },
+];
+
+const SHEET_PRESETS: SheetPreset[] = [
+  {
+    id: "300x150_3x2",
+    label: "300 × 150 mm · 3×2 Grid (6 Labels / Sheet)",
+    sheetWidthMm: 300,
+    sheetHeightMm: 150,
+    cols: 3,
+    rows: 2,
+    marginMm: 4,
+    gapMm: 3,
+  },
+  {
+    id: "a4_2x4",
+    label: "A4 Portrait 210 × 297 mm · 2×4 (8 Labels)",
+    sheetWidthMm: 210,
+    sheetHeightMm: 297,
+    cols: 2,
+    rows: 4,
+    marginMm: 6,
+    gapMm: 4,
+  },
+  {
+    id: "a4_land_3x3",
+    label: "A4 Landscape 297 × 210 mm · 3×3 (9 Labels)",
+    sheetWidthMm: 297,
+    sheetHeightMm: 210,
+    cols: 3,
+    rows: 3,
+    marginMm: 6,
+    gapMm: 4,
+  },
+  {
+    id: "letter_2x4",
+    label: "US Letter 216 × 279 mm · 2×4 (8 Labels)",
+    sheetWidthMm: 216,
+    sheetHeightMm: 279,
+    cols: 2,
+    rows: 4,
+    marginMm: 6,
+    gapMm: 4,
+  },
 ];
 
 const DEVICE_FIELD_OPTIONS: Array<{ key: DeviceFieldKey; label: string }> = [
@@ -54,15 +116,30 @@ const DEVICE_FIELD_OPTIONS: Array<{ key: DeviceFieldKey; label: string }> = [
   { key: "status", label: "Status" },
 ];
 
+const FIELD_LABEL_MAP: Record<DeviceFieldKey, string> = Object.fromEntries(
+  DEVICE_FIELD_OPTIONS.map((o) => [o.key, o.label])
+) as Record<DeviceFieldKey, string>;
+
 interface LabelDesignConfig {
+  // Single label size
   widthMm: number;
   heightMm: number;
   dpi: number;
   orgName: string;
-  // Device fields
+  // Multi-label sheet / N-up grid
+  layoutMode: LayoutMode;
+  sheetWidthMm: number;
+  sheetHeightMm: number;
+  sheetCols: number;
+  sheetRows: number;
+  sheetMarginMm: number;
+  sheetGapMm: number;
+  sheetCutGuides: boolean;
+  // Device fields & placement
   fields: DeviceFieldKey[];
   showHeader: boolean;
   showQr: boolean;
+  qrPosition: QrPosition;
   showFooterUrl: boolean;
   customFooter: string;
   // Cable fields
@@ -79,9 +156,18 @@ const DEFAULT_CONFIG: LabelDesignConfig = {
   heightMm: 60,
   dpi: 203,
   orgName: "PACER NOC",
+  layoutMode: "single",
+  sheetWidthMm: 300,
+  sheetHeightMm: 150,
+  sheetCols: 3,
+  sheetRows: 2,
+  sheetMarginMm: 4,
+  sheetGapMm: 3,
+  sheetCutGuides: true,
   fields: ["location", "ip", "model", "rack", "serial"],
   showHeader: true,
   showQr: true,
+  qrPosition: "right",
   showFooterUrl: true,
   customFooter: "",
   foldGapMm: 12,
@@ -92,7 +178,7 @@ const DEFAULT_CONFIG: LabelDesignConfig = {
   cableShowBrand: true,
 };
 
-const STORAGE_KEY = "pacer_label_studio_config_v2";
+const STORAGE_KEY = "pacer_label_studio_config_v3";
 
 function loadSavedConfig(): LabelDesignConfig {
   try {
@@ -104,7 +190,13 @@ function loadSavedConfig(): LabelDesignConfig {
       ...parsed,
       widthMm: Math.max(30, Math.min(150, Number(parsed.widthMm) || 100)),
       heightMm: Math.max(20, Math.min(120, Number(parsed.heightMm) || 60)),
-      dpi: Number(parsed.dpi) === 300 ? 300 : 203,
+      dpi: Math.max(72, Math.min(1200, Number(parsed.dpi) || 203)),
+      sheetWidthMm: Math.max(60, Math.min(600, Number(parsed.sheetWidthMm) || 300)),
+      sheetHeightMm: Math.max(40, Math.min(600, Number(parsed.sheetHeightMm) || 150)),
+      sheetCols: Math.max(1, Math.min(12, Number(parsed.sheetCols) || 3)),
+      sheetRows: Math.max(1, Math.min(12, Number(parsed.sheetRows) || 2)),
+      sheetMarginMm: Math.max(0, Math.min(30, Number(parsed.sheetMarginMm) ?? 4)),
+      sheetGapMm: Math.max(0, Math.min(20, Number(parsed.sheetGapMm) ?? 3)),
       fields: Array.isArray(parsed.fields) ? parsed.fields : DEFAULT_CONFIG.fields,
     };
   } catch {
@@ -112,18 +204,43 @@ function loadSavedConfig(): LabelDesignConfig {
   }
 }
 
+function getEffectiveLabelSize(cfg: LabelDesignConfig): { w: number; h: number } {
+  if (cfg.layoutMode === "single") {
+    return { w: cfg.widthMm, h: cfg.heightMm };
+  }
+  const usableW = Math.max(20, cfg.sheetWidthMm - cfg.sheetMarginMm * 2 - cfg.sheetGapMm * (cfg.sheetCols - 1));
+  const usableH = Math.max(15, cfg.sheetHeightMm - cfg.sheetMarginMm * 2 - cfg.sheetGapMm * (cfg.sheetRows - 1));
+  return {
+    w: Math.round((usableW / cfg.sheetCols) * 10) / 10,
+    h: Math.round((usableH / cfg.sheetRows) * 10) / 10,
+  };
+}
+
+function chunkArray<T>(items: T[], chunkSize: number): T[][] {
+  const size = Math.max(1, chunkSize);
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
 function DeviceThermalCard({
   item,
   cfg,
+  widthMm,
+  heightMm,
 }: {
   item: DeviceLabelItem;
   cfg: LabelDesignConfig;
+  widthMm: number;
+  heightMm: number;
 }) {
   const siteLoc = [item.site_code, item.location_name].filter(Boolean).join(" / ") || "—";
   const rackPos = [item.rack_name, item.rack_position].filter(Boolean).join(" · ") || "—";
-  const scale = Math.max(0.55, Math.min(1.25, Math.min(cfg.widthMm / 100, cfg.heightMm / 60)));
-  const compact = cfg.widthMm < 75 || cfg.heightMm < 45;
-  const qrSizeMm = Math.max(12, Math.min(34, Math.min(cfg.heightMm * 0.48, cfg.widthMm * 0.28)));
+  const scale = Math.max(0.52, Math.min(1.25, Math.min(widthMm / 100, heightMm / 60)));
+  const compact = widthMm < 75 || heightMm < 45;
+  const qrSizeMm = Math.max(11, Math.min(34, Math.min(heightMm * 0.48, widthMm * 0.28)));
 
   const fieldTextMap: Record<DeviceFieldKey, string> = {
     location: `LOC : ${siteLoc}`,
@@ -141,9 +258,9 @@ function DeviceThermalCard({
   return (
     <div
       style={{
-        width: `${cfg.widthMm}mm`,
-        height: `${cfg.heightMm}mm`,
-        padding: `${(2.2 * scale).toFixed(2)}mm`,
+        width: `${widthMm}mm`,
+        height: `${heightMm}mm`,
+        padding: `${(2.0 * scale).toFixed(2)}mm`,
         boxSizing: "border-box",
         backgroundColor: "#ffffff",
         color: "#000000",
@@ -190,12 +307,13 @@ function DeviceThermalCard({
           </div>
         )}
 
-        {/* Main Content + QR */}
+        {/* Main Content + QR (supports Left or Right QR placement) */}
         <div
           style={{
             flex: 1,
             minHeight: 0,
             display: "flex",
+            flexDirection: cfg.qrPosition === "left" ? "row-reverse" : "row",
             alignItems: "center",
             justifyContent: "space-between",
             padding: `${(1.5 * scale).toFixed(2)}mm ${(2.0 * scale).toFixed(2)}mm`,
@@ -291,13 +409,17 @@ function DeviceThermalCard({
 function CableThermalCard({
   item,
   cfg,
+  widthMm,
+  heightMm,
 }: {
   item: CableLabelItem;
   cfg: LabelDesignConfig;
+  widthMm: number;
+  heightMm: number;
 }) {
-  const safeGap = Math.max(0, Math.min(Math.round(cfg.widthMm * 0.32), cfg.foldGapMm));
-  const halfHeightMm = cfg.dualEnd ? (cfg.heightMm - 6) / 2 : cfg.heightMm - 4;
-  const scale = Math.max(0.55, Math.min(1.15, Math.min(cfg.widthMm / 100, halfHeightMm / 27)));
+  const safeGap = Math.max(0, Math.min(Math.round(widthMm * 0.32), cfg.foldGapMm));
+  const halfHeightMm = cfg.dualEnd ? (heightMm - 6) / 2 : heightMm - 4;
+  const scale = Math.max(0.52, Math.min(1.15, Math.min(widthMm / 100, halfHeightMm / 27)));
   const qrSizeMm = Math.max(10, Math.min(24, halfHeightMm * 0.72));
 
   const renderHalf = (endTag: "END A" | "END B" | "CABLE") => (
@@ -479,8 +601,8 @@ function CableThermalCard({
   return (
     <div
       style={{
-        width: `${cfg.widthMm}mm`,
-        height: `${cfg.heightMm}mm`,
+        width: `${widthMm}mm`,
+        height: `${heightMm}mm`,
         padding: "2mm",
         boxSizing: "border-box",
         backgroundColor: "#ffffff",
@@ -525,6 +647,8 @@ export function LabelsStudioPage() {
   const [publicUrl, setPublicUrl] = useState("");
   const [useStandardNames, setUseStandardNames] = useState(false);
   const [designOpen, setDesignOpen] = useState(true);
+  const [previewTab, setPreviewTab] = useState<PreviewTab>("label");
+  const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
   const [cfg, setCfg] = useState<LabelDesignConfig>(loadSavedConfig);
 
   const [filters, setFilters] = useState<DeviceFilters>({ sites: [], roles: [], statuses: [] });
@@ -549,6 +673,11 @@ export function LabelsStudioPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const effSize = useMemo(() => getEffectiveLabelSize(cfg), [cfg]);
+  const labelsPerSheet = cfg.layoutMode === "sheet" ? cfg.sheetCols * cfg.sheetRows : 1;
+  const printPageW = cfg.layoutMode === "sheet" ? cfg.sheetWidthMm : cfg.widthMm;
+  const printPageH = cfg.layoutMode === "sheet" ? cfg.sheetHeightMm : cfg.heightMm;
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
@@ -571,6 +700,8 @@ export function LabelsStudioPage() {
   const loadData = () => {
     setLoading(true);
     setError(null);
+    const tsplW = Math.max(30, Math.min(150, effSize.w));
+    const tsplH = Math.max(20, Math.min(120, effSize.h));
     if (mode === "devices") {
       api
         .getDeviceLabels({
@@ -580,13 +711,14 @@ export function LabelsStudioPage() {
           ids: preselectDevice || undefined,
           public_url: publicUrl || undefined,
           use_standard_names: useStandardNames,
-          width_mm: cfg.widthMm,
-          height_mm: cfg.heightMm,
+          width_mm: tsplW,
+          height_mm: tsplH,
           dpi: cfg.dpi,
           org_name: cfg.orgName,
           fields: cfg.fields,
           show_header: cfg.showHeader,
           show_qr: cfg.showQr,
+          qr_position: cfg.qrPosition,
           show_footer_url: cfg.showFooterUrl,
           custom_footer: cfg.customFooter,
         })
@@ -607,8 +739,8 @@ export function LabelsStudioPage() {
           unlabeled_only: unlabeledOnly || undefined,
           public_url: publicUrl || undefined,
           fold_gap_mm: cfg.foldGapMm,
-          width_mm: cfg.widthMm,
-          height_mm: cfg.heightMm,
+          width_mm: Math.max(40, tsplW),
+          height_mm: tsplH,
           dpi: cfg.dpi,
           org_name: cfg.orgName,
           show_qr: cfg.cableShowQr,
@@ -654,19 +786,40 @@ export function LabelsStudioPage() {
     setSearchParams({ mode: next });
   };
 
-  const toggleField = (field: DeviceFieldKey) => {
+  const addField = (field: DeviceFieldKey) => {
+    setCfg((prev) =>
+      prev.fields.includes(field) ? prev : { ...prev, fields: [...prev.fields, field] }
+    );
+  };
+
+  const removeField = (field: DeviceFieldKey) => {
+    setCfg((prev) => ({ ...prev, fields: prev.fields.filter((f) => f !== field) }));
+  };
+
+  const moveField = (fromIdx: number, toIdx: number) => {
     setCfg((prev) => {
-      const exists = prev.fields.includes(field);
-      const nextFields = exists
-        ? prev.fields.filter((f) => f !== field)
-        : [...prev.fields, field];
-      return { ...prev, fields: nextFields };
+      if (toIdx < 0 || toIdx >= prev.fields.length || fromIdx === toIdx) return prev;
+      const next = [...prev.fields];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, fields: next };
     });
   };
+
+  const inactiveFields = DEVICE_FIELD_OPTIONS.filter((o) => !cfg.fields.includes(o.key));
 
   const activePresetId =
     SIZE_PRESETS.find((p) => p.widthMm === cfg.widthMm && p.heightMm === cfg.heightMm)?.id ||
     "custom";
+
+  const activeSheetPresetId =
+    SHEET_PRESETS.find(
+      (p) =>
+        p.sheetWidthMm === cfg.sheetWidthMm &&
+        p.sheetHeightMm === cfg.sheetHeightMm &&
+        p.cols === cfg.sheetCols &&
+        p.rows === cfg.sheetRows
+    )?.id || "custom";
 
   const selectedDevices = useMemo(
     () => deviceItems.filter((d) => selectedDeviceIds.has(d.id)),
@@ -692,6 +845,15 @@ export function LabelsStudioPage() {
     selectedDevices.length > 0 ? selectedDevices : activeDevicePreview ? [activeDevicePreview] : [];
   const printCablesList =
     selectedCables.length > 0 ? selectedCables : activeCablePreview ? [activeCablePreview] : [];
+
+  const deviceSheets = useMemo(
+    () => chunkArray(printDevicesList, labelsPerSheet),
+    [printDevicesList, labelsPerSheet]
+  );
+  const cableSheets = useMemo(
+    () => chunkArray(printCablesList, labelsPerSheet),
+    [printCablesList, labelsPerSheet]
+  );
 
   const toggleDevice = (id: number) => {
     setSelectedDeviceIds((prev) => {
@@ -749,21 +911,82 @@ export function LabelsStudioPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `pacer_${mode}_${cfg.widthMm}x${cfg.heightMm}mm_${cfg.dpi}dpi.tspl`;
+    a.download = `pacer_${mode}_${effSize.w}x${effSize.h}mm_${cfg.dpi}dpi.tspl`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const printCount = mode === "devices" ? printDevicesList.length : printCablesList.length;
+  const sheetCount = mode === "devices" ? deviceSheets.length : cableSheets.length;
+
+  // Sheet preview scale so even a 300x150mm sheet fits comfortably inside the right preview column (~460px)
+  const sheetPreviewScale = Math.min(0.95, 420 / (cfg.sheetWidthMm * 3.78));
+
+  const renderSheetGrid = (
+    items: Array<DeviceLabelItem | CableLabelItem>,
+    isDevice: boolean,
+    fillPlaceholders = false
+  ) => {
+    const slots = fillPlaceholders
+      ? Array.from({ length: labelsPerSheet }, (_, i) => items[i] || items[0] || null)
+      : items;
+    return (
+      <div
+        style={{
+          width: `${cfg.sheetWidthMm}mm`,
+          height: `${cfg.sheetHeightMm}mm`,
+          padding: `${cfg.sheetMarginMm}mm`,
+          boxSizing: "border-box",
+          backgroundColor: "#ffffff",
+          display: "grid",
+          gridTemplateColumns: `repeat(${cfg.sheetCols}, ${effSize.w}mm)`,
+          gridTemplateRows: `repeat(${cfg.sheetRows}, ${effSize.h}mm)`,
+          gap: `${cfg.sheetGapMm}mm`,
+          alignContent: "start",
+          justifyContent: "start",
+        }}
+      >
+        {slots.map((slot, idx) => (
+          <div
+            key={slot ? `${slot.id}-${idx}` : `empty-${idx}`}
+            style={{
+              width: `${effSize.w}mm`,
+              height: `${effSize.h}mm`,
+              outline: cfg.sheetCutGuides ? "0.4px dashed #94a3b8" : "none",
+              boxSizing: "border-box",
+              overflow: "hidden",
+            }}
+          >
+            {slot &&
+              (isDevice ? (
+                <DeviceThermalCard
+                  item={slot as DeviceLabelItem}
+                  cfg={cfg}
+                  widthMm={effSize.w}
+                  heightMm={effSize.h}
+                />
+              ) : (
+                <CableThermalCard
+                  item={slot as CableLabelItem}
+                  cfg={cfg}
+                  widthMm={effSize.w}
+                  heightMm={effSize.h}
+                />
+              ))}
+          </div>
+        ))}
+      </div>
+    );
+  };
 
   return (
     <div>
-      {/* Dynamic Print Page Size matching the selected label width × height */}
+      {/* Dynamic Print Page Size matching Single Label OR Multi-Label Sheet */}
       <style>{`
         @media print {
-          @page { size: ${cfg.widthMm}mm ${cfg.heightMm}mm; margin: 0mm; }
-          html, body { width: ${cfg.widthMm}mm !important; }
-          .tsc-label-sheet { width: ${cfg.widthMm}mm !important; height: ${cfg.heightMm}mm !important; }
+          @page { size: ${printPageW}mm ${printPageH}mm; margin: 0mm; }
+          html, body { width: ${printPageW}mm !important; }
+          .tsc-label-sheet { width: ${printPageW}mm !important; height: ${printPageH}mm !important; }
         }
       `}</style>
 
@@ -774,12 +997,16 @@ export function LabelsStudioPage() {
             <div className="flex items-center gap-2">
               <QrCode className="h-5 w-5 text-cyan-400" />
               <h1 className="text-xl font-semibold tracking-tight text-slate-100">
-                Customizable Label &amp; QR Studio ({cfg.widthMm}×{cfg.heightMm}mm · {cfg.dpi} DPI)
+                Customizable Label &amp; QR Studio (
+                {cfg.layoutMode === "sheet"
+                  ? `${cfg.sheetWidthMm}×${cfg.sheetHeightMm}mm Sheet · ${cfg.sheetCols}×${cfg.sheetRows} = ${labelsPerSheet}/pg`
+                  : `${effSize.w}×${effSize.h}mm`}{" "}
+                · {cfg.dpi} DPI)
               </h1>
             </div>
             <p className="mt-0.5 text-xs text-slate-400">
-              Design custom-sized asset tags &amp; fold-over cable stickers with selectable NetBox
-              data fields, vector QR codes, and native TSPL2 export.
+              Drag &amp; reorder NetBox fields, set any custom DPI, and print single thermal labels
+              or multi-label N-up sheets (e.g. 6 labels on a 300×150mm page).
             </p>
           </div>
 
@@ -794,7 +1021,7 @@ export function LabelsStudioPage() {
               }`}
             >
               <Sliders className="h-3.5 w-3.5" />
-              {designOpen ? "Hide Designer" : "Customize Size & Fields"}
+              {designOpen ? "Hide Designer" : "Customize Layout"}
             </button>
             <button
               type="button"
@@ -812,7 +1039,9 @@ export function LabelsStudioPage() {
               className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/20 px-4 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" />
-              Print {cfg.widthMm}×{cfg.heightMm}mm ({printCount})
+              {cfg.layoutMode === "sheet"
+                ? `Print ${sheetCount} Sheet${sheetCount === 1 ? "" : "s"} (${printCount} labels)`
+                : `Print ${effSize.w}×${effSize.h}mm (${printCount})`}
             </button>
           </div>
         </div>
@@ -881,14 +1110,50 @@ export function LabelsStudioPage() {
           </div>
         </div>
 
-        {/* Customizable Label Designer Panel (Sizes, DPI, Brand, Fields) */}
+        {/* Customizable Label & Sheet Designer Panel */}
         {designOpen && (
-          <div className="noc-card p-4 space-y-3.5 border-cyan-500/20">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-300">
-                <Sliders className="h-3.5 w-3.5" />
-                Label Size, Printer DPI &amp; Data Fields Designer
+          <div className="noc-card p-4 space-y-4 border-cyan-500/20">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Sliders className="h-3.5 w-3.5 text-cyan-400" />
+                <span className="text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                  Page Layout, Custom DPI &amp; Movable Fields Designer
+                </span>
+
+                {/* Single Label vs Multi-Label Sheet Mode Switcher */}
+                <div className="ml-2 inline-flex rounded-md border border-slate-700 bg-noc-bg p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfg((p) => ({ ...p, layoutMode: "single" }));
+                      setPreviewTab("label");
+                    }}
+                    className={`rounded px-2.5 py-1 font-medium transition ${
+                      cfg.layoutMode === "single"
+                        ? "bg-cyan-500/20 text-cyan-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Single Label / Page
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfg((p) => ({ ...p, layoutMode: "sheet" }));
+                      setPreviewTab("sheet");
+                    }}
+                    className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium transition ${
+                      cfg.layoutMode === "sheet"
+                        ? "bg-cyan-500/20 text-cyan-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    <LayoutGrid className="h-3 w-3" />
+                    Multi-Label Sheet (N-up Grid)
+                  </button>
+                </div>
               </div>
+
               <button
                 type="button"
                 onClick={() => setCfg(DEFAULT_CONFIG)}
@@ -899,115 +1164,400 @@ export function LabelsStudioPage() {
               </button>
             </div>
 
-            {/* Row 1: Size Preset, Custom W/H, DPI, Brand Header */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-xs">
-              <div className="lg:col-span-2">
-                <label className="block text-[11px] text-slate-400 mb-1">Label Stock Preset</label>
-                <select
-                  value={activePresetId}
-                  onChange={(e) => {
-                    const preset = SIZE_PRESETS.find((p) => p.id === e.target.value);
-                    if (preset) {
+            {/* Row 1: Single Label OR Multi-Label Sheet Dimensions + Custom DPI + Org Name */}
+            {cfg.layoutMode === "single" ? (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 text-xs">
+                <div className="lg:col-span-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">Label Stock Preset</label>
+                  <select
+                    value={activePresetId}
+                    onChange={(e) => {
+                      const preset = SIZE_PRESETS.find((p) => p.id === e.target.value);
+                      if (preset) {
+                        setCfg((prev) => ({
+                          ...prev,
+                          widthMm: preset.widthMm,
+                          heightMm: preset.heightMm,
+                        }));
+                      }
+                    }}
+                    className="noc-input w-full py-1.5 text-xs"
+                  >
+                    {SIZE_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                    <option value="custom">Custom ({cfg.widthMm}×{cfg.heightMm}mm)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Width (mm)</label>
+                  <input
+                    type="number"
+                    min={30}
+                    max={150}
+                    value={cfg.widthMm}
+                    onChange={(e) =>
                       setCfg((prev) => ({
                         ...prev,
-                        widthMm: preset.widthMm,
-                        heightMm: preset.heightMm,
-                      }));
+                        widthMm: Math.max(30, Math.min(150, Number(e.target.value) || 30)),
+                      }))
                     }
-                  }}
-                  className="noc-input w-full py-1.5 text-xs"
-                >
-                  {SIZE_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                  <option value="custom">Custom Dimensions ({cfg.widthMm}×{cfg.heightMm}mm)</option>
-                </select>
-              </div>
+                    className="noc-input w-full py-1.5 font-mono text-xs"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Width (mm)</label>
-                <input
-                  type="number"
-                  min={30}
-                  max={150}
-                  value={cfg.widthMm}
-                  onChange={(e) =>
-                    setCfg((prev) => ({
-                      ...prev,
-                      widthMm: Math.max(30, Math.min(150, Number(e.target.value) || 30)),
-                    }))
-                  }
-                  className="noc-input w-full py-1.5 font-mono text-xs"
-                />
-              </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Height (mm)</label>
+                  <input
+                    type="number"
+                    min={20}
+                    max={120}
+                    value={cfg.heightMm}
+                    onChange={(e) =>
+                      setCfg((prev) => ({
+                        ...prev,
+                        heightMm: Math.max(20, Math.min(120, Number(e.target.value) || 20)),
+                      }))
+                    }
+                    className="noc-input w-full py-1.5 font-mono text-xs"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Height (mm)</label>
-                <input
-                  type="number"
-                  min={20}
-                  max={120}
-                  value={cfg.heightMm}
-                  onChange={(e) =>
-                    setCfg((prev) => ({
-                      ...prev,
-                      heightMm: Math.max(20, Math.min(120, Number(e.target.value) || 20)),
-                    }))
-                  }
-                  className="noc-input w-full py-1.5 font-mono text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Printer DPI</label>
-                <select
-                  value={cfg.dpi}
-                  onChange={(e) => setCfg((prev) => ({ ...prev, dpi: Number(e.target.value) }))}
-                  className="noc-input w-full py-1.5 font-mono text-xs"
-                >
-                  <option value={203}>203 DPI (8 dots/mm)</option>
-                  <option value={300}>300 DPI (12 dots/mm)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Header / Org Name</label>
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={cfg.orgName}
-                  onChange={(e) => setCfg((prev) => ({ ...prev, orgName: e.target.value }))}
-                  placeholder="PACER NOC"
-                  className="noc-input w-full py-1.5 font-mono text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Row 2: Mode-specific Data Field Toggles */}
-            {mode === "devices" ? (
-              <div className="space-y-2.5 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-medium text-slate-400 mr-1">Data Fields:</span>
-                  {DEVICE_FIELD_OPTIONS.map((opt) => {
-                    const active = cfg.fields.includes(opt.key);
-                    return (
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Custom DPI ({(cfg.dpi / 25.4).toFixed(1)} dots/mm)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={72}
+                      max={1200}
+                      value={cfg.dpi}
+                      onChange={(e) =>
+                        setCfg((prev) => ({
+                          ...prev,
+                          dpi: Math.max(72, Math.min(1200, Number(e.target.value) || 203)),
+                        }))
+                      }
+                      className="noc-input w-full py-1.5 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="mt-1 flex gap-1">
+                    {[203, 300, 600].map((v) => (
                       <button
-                        key={opt.key}
+                        key={v}
                         type="button"
-                        onClick={() => toggleField(opt.key)}
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
-                          active
+                        onClick={() => setCfg((p) => ({ ...p, dpi: v }))}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                          cfg.dpi === v
                             ? "border-cyan-500/60 bg-cyan-500/20 text-cyan-200"
-                            : "border-slate-700 bg-noc-bg text-slate-400 hover:text-slate-200"
+                            : "border-slate-800 bg-noc-bg text-slate-400 hover:text-slate-200"
                         }`}
                       >
-                        {active ? "✓ " : "+ "}
-                        {opt.label}
+                        {v}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Header / Org Name</label>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={cfg.orgName}
+                    onChange={(e) => setCfg((prev) => ({ ...prev, orgName: e.target.value }))}
+                    placeholder="PACER NOC"
+                    className="noc-input w-full py-1.5 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                  <div className="lg:col-span-2">
+                    <label className="block text-[11px] text-slate-400 mb-1">Paper Sheet Preset</label>
+                    <select
+                      value={activeSheetPresetId}
+                      onChange={(e) => {
+                        const preset = SHEET_PRESETS.find((p) => p.id === e.target.value);
+                        if (preset) {
+                          setCfg((prev) => ({
+                            ...prev,
+                            sheetWidthMm: preset.sheetWidthMm,
+                            sheetHeightMm: preset.sheetHeightMm,
+                            sheetCols: preset.cols,
+                            sheetRows: preset.rows,
+                            sheetMarginMm: preset.marginMm,
+                            sheetGapMm: preset.gapMm,
+                          }));
+                        }
+                      }}
+                      className="noc-input w-full py-1.5 text-xs"
+                    >
+                      {SHEET_PRESETS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                      <option value="custom">
+                        Custom ({cfg.sheetWidthMm}×{cfg.sheetHeightMm}mm · {cfg.sheetCols}×{cfg.sheetRows})
+                      </option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Sheet Width (mm)</label>
+                    <input
+                      type="number"
+                      min={60}
+                      max={600}
+                      value={cfg.sheetWidthMm}
+                      onChange={(e) =>
+                        setCfg((p) => ({
+                          ...p,
+                          sheetWidthMm: Math.max(60, Math.min(600, Number(e.target.value) || 300)),
+                        }))
+                      }
+                      className="noc-input w-full py-1.5 font-mono text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Sheet Height (mm)</label>
+                    <input
+                      type="number"
+                      min={40}
+                      max={600}
+                      value={cfg.sheetHeightMm}
+                      onChange={(e) =>
+                        setCfg((p) => ({
+                          ...p,
+                          sheetHeightMm: Math.max(40, Math.min(600, Number(e.target.value) || 150)),
+                        }))
+                      }
+                      className="noc-input w-full py-1.5 font-mono text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Grid (Cols × Rows)
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={cfg.sheetCols}
+                        onChange={(e) =>
+                          setCfg((p) => ({
+                            ...p,
+                            sheetCols: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                          }))
+                        }
+                        className="noc-input w-full py-1.5 font-mono text-xs"
+                        title="Columns per sheet"
+                      />
+                      <span className="text-slate-500">×</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={cfg.sheetRows}
+                        onChange={(e) =>
+                          setCfg((p) => ({
+                            ...p,
+                            sheetRows: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                          }))
+                        }
+                        className="noc-input w-full py-1.5 font-mono text-xs"
+                        title="Rows per sheet"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Custom DPI ({(cfg.dpi / 25.4).toFixed(1)} d/mm)
+                    </label>
+                    <input
+                      type="number"
+                      min={72}
+                      max={1200}
+                      value={cfg.dpi}
+                      onChange={(e) =>
+                        setCfg((p) => ({
+                          ...p,
+                          dpi: Math.max(72, Math.min(1200, Number(e.target.value) || 203)),
+                        }))
+                      }
+                      className="noc-input w-full py-1.5 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 rounded-md border border-slate-800 bg-noc-bg/70 px-3 py-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Margin (mm):</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={cfg.sheetMarginMm}
+                      onChange={(e) =>
+                        setCfg((p) => ({
+                          ...p,
+                          sheetMarginMm: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="noc-input w-16 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Gap (mm):</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={cfg.sheetGapMm}
+                      onChange={(e) =>
+                        setCfg((p) => ({
+                          ...p,
+                          sheetGapMm: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
+                        }))
+                      }
+                      className="noc-input w-16 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">Org Name:</span>
+                    <input
+                      type="text"
+                      maxLength={32}
+                      value={cfg.orgName}
+                      onChange={(e) => setCfg((p) => ({ ...p, orgName: e.target.value }))}
+                      className="noc-input w-36 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={cfg.sheetCutGuides}
+                      onChange={(e) => setCfg((p) => ({ ...p, sheetCutGuides: e.target.checked }))}
+                    />
+                    <span>Dashed Cut Guides</span>
+                  </label>
+                  <span className="ml-auto font-mono text-[11px] text-emerald-300">
+                    Auto Cell: {effSize.w} × {effSize.h} mm ({labelsPerSheet} labels / sheet)
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Row 2: Movable / Draggable Data Fields & QR Placement */}
+            {mode === "devices" ? (
+              <div className="space-y-3 text-xs border-t border-slate-800/80 pt-3">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-300">
+                      Active Fields (drag or use ↑↓ to reorder on label):
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-slate-400">QR Position:</span>
+                      {(["left", "right"] as QrPosition[]).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => setCfg((p) => ({ ...p, qrPosition: pos }))}
+                          className={`rounded border px-2 py-0.5 text-[11px] capitalize ${
+                            cfg.qrPosition === pos
+                              ? "border-cyan-500/60 bg-cyan-500/20 text-cyan-200"
+                              : "border-slate-700 bg-noc-bg text-slate-400 hover:text-slate-200"
+                          }`}
+                        >
+                          {pos}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Active draggable/reorderable pills */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {cfg.fields.map((fieldKey, idx) => (
+                      <div
+                        key={fieldKey}
+                        draggable
+                        onDragStart={() => setDragFieldIdx(idx)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (dragFieldIdx !== null) moveField(dragFieldIdx, idx);
+                          setDragFieldIdx(null);
+                        }}
+                        onDragEnd={() => setDragFieldIdx(null)}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium cursor-grab active:cursor-grabbing ${
+                          dragFieldIdx === idx
+                            ? "border-cyan-400 bg-cyan-500/30 text-white"
+                            : "border-cyan-500/50 bg-cyan-500/15 text-cyan-100"
+                        }`}
+                      >
+                        <GripVertical className="h-3 w-3 text-cyan-400/70" />
+                        <span className="font-mono text-[10px] text-cyan-300/80">{idx + 1}.</span>
+                        <span>{FIELD_LABEL_MAP[fieldKey]}</span>
+                        <button
+                          type="button"
+                          onClick={() => moveField(idx, idx - 1)}
+                          disabled={idx === 0}
+                          title="Move up"
+                          className="ml-0.5 rounded p-0.5 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveField(idx, idx + 1)}
+                          disabled={idx === cfg.fields.length - 1}
+                          title="Move down"
+                          className="rounded p-0.5 text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeField(fieldKey)}
+                          title="Remove field"
+                          className="rounded p-0.5 text-slate-300 hover:bg-rose-500/20 hover:text-rose-300"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                    {cfg.fields.length === 0 && (
+                      <span className="text-[11px] italic text-slate-500">
+                        No data fields selected (hostname &amp; QR only)
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Inactive fields to add */}
+                  {inactiveFields.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] text-slate-500 mr-1">Add Field:</span>
+                      {inactiveFields.map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => addField(opt.key)}
+                          className="rounded-full border border-slate-700 bg-noc-bg px-2.5 py-0.5 text-[11px] text-slate-400 hover:border-cyan-500/50 hover:text-cyan-200"
+                        >
+                          + {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4 pt-1">
@@ -1051,7 +1601,7 @@ export function LabelsStudioPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-4 text-xs">
+              <div className="flex flex-wrap items-center gap-4 text-xs border-t border-slate-800/80 pt-3">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300">
                   <input
                     type="checkbox"
@@ -1212,7 +1762,7 @@ export function LabelsStudioPage() {
           <div className="noc-card border-rose-500/40 p-3 text-xs text-rose-200">{error}</div>
         )}
 
-        {/* Split Workspace: Table Queue (Left) + Live WYSIWYG Thermal Preview (Right) */}
+        {/* Split Workspace: Table Queue (Left) + Live Preview (Right) */}
         <div className="grid gap-5 xl:grid-cols-12">
           <div className="noc-card overflow-hidden xl:col-span-7">
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs">
@@ -1371,35 +1921,96 @@ export function LabelsStudioPage() {
             </div>
           </div>
 
-          {/* Right Live Preview Pane */}
+          {/* Right Live Preview Pane (Single Label OR Full Sheet Grid Preview) */}
           <div className="noc-card p-4 space-y-4 xl:col-span-5">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
               <div>
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-                  Live {cfg.widthMm}mm × {cfg.heightMm}mm Thermal Preview
+                  {previewTab === "sheet" && cfg.layoutMode === "sheet"
+                    ? `Full Sheet Preview (${cfg.sheetWidthMm}×${cfg.sheetHeightMm}mm · ${labelsPerSheet}-up)`
+                    : `Label Preview (${effSize.w}×${effSize.h}mm)`}
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  {cfg.dpi} DPI High-Contrast Vector QR · TSPL2 Synchronized
+                  {cfg.dpi} DPI ({(cfg.dpi / 25.4).toFixed(1)} dots/mm) · Vector QR
                 </p>
               </div>
-              {mode === "devices" && activeDevicePreview && (
-                <Link
-                  to={`/devices/${activeDevicePreview.id}`}
-                  className="font-mono text-xs text-cyan-400 hover:underline"
-                >
-                  Open Device →
-                </Link>
-              )}
+
+              <div className="flex items-center gap-2">
+                {cfg.layoutMode === "sheet" && (
+                  <div className="inline-flex rounded border border-slate-700 bg-noc-bg p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab("label")}
+                      className={`rounded px-2 py-0.5 ${
+                        previewTab === "label" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"
+                      }`}
+                    >
+                      1 Label
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab("sheet")}
+                      className={`rounded px-2 py-0.5 ${
+                        previewTab === "sheet" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400"
+                      }`}
+                    >
+                      Sheet ({labelsPerSheet})
+                    </button>
+                  </div>
+                )}
+                {mode === "devices" && activeDevicePreview && (
+                  <Link
+                    to={`/devices/${activeDevicePreview.id}`}
+                    className="font-mono text-xs text-cyan-400 hover:underline"
+                  >
+                    Open →
+                  </Link>
+                )}
+              </div>
             </div>
 
             <div className="flex justify-center overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/90 p-4">
-              {mode === "devices" && activeDevicePreview ? (
+              {cfg.layoutMode === "sheet" && previewTab === "sheet" ? (
+                printCount > 0 ? (
+                  <div
+                    style={{
+                      width: `${Math.round(cfg.sheetWidthMm * 3.78 * sheetPreviewScale)}px`,
+                      height: `${Math.round(cfg.sheetHeightMm * 3.78 * sheetPreviewScale)}px`,
+                      overflow: "hidden",
+                    }}
+                    className="shadow-2xl ring-1 ring-slate-700"
+                  >
+                    <div
+                      style={{
+                        transform: `scale(${sheetPreviewScale})`,
+                        transformOrigin: "top left",
+                      }}
+                    >
+                      {mode === "devices"
+                        ? renderSheetGrid(deviceSheets[0] || [], true, true)
+                        : renderSheetGrid(cableSheets[0] || [], false, true)}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="py-12 text-xs text-slate-500">Select items to preview sheet</div>
+                )
+              ) : mode === "devices" && activeDevicePreview ? (
                 <div className="shadow-2xl ring-1 ring-slate-700">
-                  <DeviceThermalCard item={activeDevicePreview} cfg={cfg} />
+                  <DeviceThermalCard
+                    item={activeDevicePreview}
+                    cfg={cfg}
+                    widthMm={effSize.w}
+                    heightMm={effSize.h}
+                  />
                 </div>
               ) : mode === "cables" && activeCablePreview ? (
                 <div className="shadow-2xl ring-1 ring-slate-700">
-                  <CableThermalCard item={activeCablePreview} cfg={cfg} />
+                  <CableThermalCard
+                    item={activeCablePreview}
+                    cfg={cfg}
+                    widthMm={effSize.w}
+                    heightMm={effSize.h}
+                  />
                 </div>
               ) : (
                 <div className="py-12 text-xs text-slate-500">Select an item to preview label</div>
@@ -1407,44 +2018,70 @@ export function LabelsStudioPage() {
             </div>
 
             <div className="rounded-md border border-slate-800 bg-noc-bg/80 p-3 text-[11px] text-slate-400 space-y-1">
-              <div className="font-semibold text-slate-200">Thermal Printer Calibration Tips:</div>
+              <div className="font-semibold text-slate-200">Print Calibration Tips:</div>
               <div>
-                1. Set your thermal printer paper size to{" "}
+                1. Set printer paper size to{" "}
                 <strong className="font-mono text-slate-200">
-                  {cfg.widthMm} mm × {cfg.heightMm} mm
+                  {printPageW} mm × {printPageH} mm
                 </strong>
                 , margins <strong className="font-mono text-slate-200">None</strong>, scale{" "}
                 <strong className="font-mono text-slate-200">100%</strong>.
               </div>
-              <div>
-                2. Or click <strong>Export TSPL2</strong> to send raw thermal commands directly to
-                TSC / compatible 203 or 300 DPI printers with exact dot coordinates.
-              </div>
-              <div>
-                3. Want cable IDs saved permanently into NetBox first? Visit{" "}
-                <Link to="/audit" className="text-cyan-400 underline">
-                  Hygiene &amp; 1G Audit
-                </Link>{" "}
-                to push approved labels in one click.
-              </div>
+              {cfg.layoutMode === "sheet" ? (
+                <div>
+                  2. Multi-Label Sheet mode automatically packs up to{" "}
+                  <strong className="text-slate-200">
+                    {labelsPerSheet} labels ({cfg.sheetCols}×{cfg.sheetRows})
+                  </strong>{" "}
+                  per {cfg.sheetWidthMm}×{cfg.sheetHeightMm}mm page ({effSize.w}×{effSize.h}mm each).
+                </div>
+              ) : (
+                <div>
+                  2. Click <strong>Export TSPL2</strong> to send raw thermal commands calibrated to{" "}
+                  <strong className="font-mono text-slate-200">{cfg.dpi} DPI</strong> directly to
+                  your thermal printer.
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Actual Print Output Stream (1 page = 1 x configured label size) */}
+      {/* Actual Print Output Stream (Single Label per page OR Multi-Label N-up Sheets) */}
       <div className="tsc-print-only">
-        {mode === "devices"
-          ? printDevicesList.map((d) => (
-              <div key={d.id} className="tsc-label-sheet">
-                <DeviceThermalCard item={d} cfg={cfg} />
-              </div>
-            ))
-          : printCablesList.map((c) => (
-              <div key={c.id} className="tsc-label-sheet">
-                <CableThermalCard item={c} cfg={cfg} />
-              </div>
-            ))}
+        {cfg.layoutMode === "sheet"
+          ? mode === "devices"
+            ? deviceSheets.map((sheetItems, idx) => (
+                <div key={`dev-sheet-${idx}`} className="tsc-label-sheet">
+                  {renderSheetGrid(sheetItems, true, false)}
+                </div>
+              ))
+            : cableSheets.map((sheetItems, idx) => (
+                <div key={`cab-sheet-${idx}`} className="tsc-label-sheet">
+                  {renderSheetGrid(sheetItems, false, false)}
+                </div>
+              ))
+          : mode === "devices"
+            ? printDevicesList.map((d) => (
+                <div key={d.id} className="tsc-label-sheet">
+                  <DeviceThermalCard
+                    item={d}
+                    cfg={cfg}
+                    widthMm={effSize.w}
+                    heightMm={effSize.h}
+                  />
+                </div>
+              ))
+            : printCablesList.map((c) => (
+                <div key={c.id} className="tsc-label-sheet">
+                  <CableThermalCard
+                    item={c}
+                    cfg={cfg}
+                    widthMm={effSize.w}
+                    heightMm={effSize.h}
+                  />
+                </div>
+              ))}
       </div>
     </div>
   );
