@@ -247,15 +247,15 @@ function getEffectiveLabelSize(cfg: LabelDesignConfig): { w: number; h: number }
   }
   const usableW = Math.max(
     20,
-    cfg.sheetWidthMm - cfg.sheetMarginMm * 2 - cfg.sheetGapMm * (cfg.sheetCols - 1)
+    cfg.sheetWidthMm - cfg.sheetMarginMm * 2 - cfg.sheetGapMm * (cfg.sheetCols - 1) - 0.4
   );
   const usableH = Math.max(
     15,
-    cfg.sheetHeightMm - cfg.sheetMarginMm * 2 - cfg.sheetGapMm * (cfg.sheetRows - 1)
+    cfg.sheetHeightMm - cfg.sheetMarginMm * 2 - cfg.sheetGapMm * (cfg.sheetRows - 1) - 0.4
   );
   return {
-    w: Math.round((usableW / cfg.sheetCols) * 10) / 10,
-    h: Math.round((usableH / cfg.sheetRows) * 10) / 10,
+    w: Math.floor((usableW / cfg.sheetCols) * 10) / 10,
+    h: Math.floor((usableH / cfg.sheetRows) * 10) / 10,
   };
 }
 
@@ -273,11 +273,13 @@ function DeviceThermalCard({
   cfg,
   widthMm,
   heightMm,
+  fillParent = false,
 }: {
   item: DeviceLabelItem;
   cfg: LabelDesignConfig;
   widthMm: number;
   heightMm: number;
+  fillParent?: boolean;
 }) {
   const siteLoc = [item.site_code, item.location_name].filter(Boolean).join(" / ") || "—";
   const rackPos = [item.rack_name, item.rack_position].filter(Boolean).join(" · ") || "—";
@@ -301,13 +303,14 @@ function DeviceThermalCard({
   return (
     <div
       style={{
-        width: `${widthMm}mm`,
-        height: `${heightMm}mm`,
-        padding: `${(2.0 * scale).toFixed(2)}mm`,
+        width: fillParent ? "100%" : `${widthMm}mm`,
+        height: fillParent ? "100%" : `${heightMm}mm`,
+        padding: `${(1.8 * scale).toFixed(2)}mm`,
         boxSizing: "border-box",
         backgroundColor: "#ffffff",
         color: "#000000",
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+        overflow: "hidden",
       }}
     >
       <div
@@ -451,11 +454,13 @@ function CableThermalCard({
   cfg,
   widthMm,
   heightMm,
+  fillParent = false,
 }: {
   item: CableLabelItem;
   cfg: LabelDesignConfig;
   widthMm: number;
   heightMm: number;
+  fillParent?: boolean;
 }) {
   const safeGap = Math.max(0, Math.min(Math.round(widthMm * 0.32), cfg.foldGapMm));
   const halfHeightMm = cfg.dualEnd ? (heightMm - 6) / 2 : heightMm - 4;
@@ -638,9 +643,9 @@ function CableThermalCard({
   return (
     <div
       style={{
-        width: `${widthMm}mm`,
-        height: `${heightMm}mm`,
-        padding: "2mm",
+        width: fillParent ? "100%" : `${widthMm}mm`,
+        height: fillParent ? "100%" : `${heightMm}mm`,
+        padding: "1.8mm",
         boxSizing: "border-box",
         backgroundColor: "#ffffff",
         color: "#000000",
@@ -648,6 +653,7 @@ function CableThermalCard({
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
+        overflow: "hidden",
       }}
     >
       {cfg.dualEnd ? (
@@ -685,6 +691,7 @@ export function LabelsStudioPage() {
   const [useStandardNames, setUseStandardNames] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [previewTab, setPreviewTab] = useState<PreviewTab>("label");
+  const [previewSheetIdx, setPreviewSheetIdx] = useState(0);
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
   const [cfg, setCfg] = useState<LabelDesignConfig>(loadSavedConfig);
 
@@ -950,17 +957,31 @@ export function LabelsStudioPage() {
   };
 
   const printCount = mode === "devices" ? printDevicesList.length : printCablesList.length;
-  const sheetCount = mode === "devices" ? deviceSheets.length : cableSheets.length;
-  const sheetPreviewScale = Math.min(0.95, 420 / (cfg.sheetWidthMm * 3.78));
+  const activeSheets = mode === "devices" ? deviceSheets : cableSheets;
+  const sheetCount = activeSheets.length;
+  const safeSheetIdx = Math.min(previewSheetIdx, Math.max(0, sheetCount - 1));
+  const lastSheetCount = sheetCount > 0 ? activeSheets[sheetCount - 1].length : 0;
+  const emptySlotsOnLastSheet =
+    cfg.layoutMode === "sheet" && sheetCount > 0 && !cfg.repeatToFillSheet
+      ? Math.max(0, labelsPerSheet - lastSheetCount)
+      : 0;
+  const sheetPreviewScale = Math.min(
+    0.92,
+    400 / (cfg.sheetWidthMm * 3.78),
+    360 / (cfg.sheetHeightMm * 3.78)
+  );
 
   const renderSheetGrid = (
     items: Array<DeviceLabelItem | CableLabelItem>,
     isDevice: boolean,
-    fillAllSlots: boolean
+    isScreenPreview: boolean
   ) => {
-    const slots = fillAllSlots
-      ? Array.from({ length: labelsPerSheet }, (_, i) => items[i % Math.max(1, items.length)] || null)
-      : items;
+    const slots = Array.from({ length: labelsPerSheet }, (_, i) => {
+      if (i < items.length) return items[i];
+      if (cfg.repeatToFillSheet && items.length > 0) return items[i % items.length];
+      return null;
+    });
+
     return (
       <div
         style={{
@@ -970,31 +991,37 @@ export function LabelsStudioPage() {
           boxSizing: "border-box",
           backgroundColor: "#ffffff",
           display: "grid",
-          gridTemplateColumns: `repeat(${cfg.sheetCols}, ${effSize.w}mm)`,
-          gridTemplateRows: `repeat(${cfg.sheetRows}, ${effSize.h}mm)`,
+          gridTemplateColumns: `repeat(${cfg.sheetCols}, minmax(0, 1fr))`,
+          gridTemplateRows: `repeat(${cfg.sheetRows}, minmax(0, 1fr))`,
           gap: `${cfg.sheetGapMm}mm`,
-          alignContent: "start",
-          justifyContent: "start",
+          overflow: "hidden",
         }}
       >
         {slots.map((slot, idx) => (
           <div
             key={slot ? `${slot.id}-${idx}` : `empty-${idx}`}
             style={{
-              width: `${effSize.w}mm`,
-              height: `${effSize.h}mm`,
-              outline: cfg.sheetCutGuides ? "0.4px dashed #94a3b8" : "none",
+              width: "100%",
+              height: "100%",
+              minWidth: 0,
+              minHeight: 0,
+              border: cfg.sheetCutGuides ? "0.4px dashed #94a3b8" : "none",
               boxSizing: "border-box",
               overflow: "hidden",
+              backgroundColor: slot ? "#ffffff" : isScreenPreview ? "#f8fafc" : "#ffffff",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            {slot &&
-              (isDevice ? (
+            {slot ? (
+              isDevice ? (
                 <DeviceThermalCard
                   item={slot as DeviceLabelItem}
                   cfg={cfg}
                   widthMm={effSize.w}
                   heightMm={effSize.h}
+                  fillParent
                 />
               ) : (
                 <CableThermalCard
@@ -1002,8 +1029,22 @@ export function LabelsStudioPage() {
                   cfg={cfg}
                   widthMm={effSize.w}
                   heightMm={effSize.h}
+                  fillParent
                 />
-              ))}
+              )
+            ) : isScreenPreview ? (
+              <span
+                style={{
+                  fontSize: "9pt",
+                  fontFamily: "ui-monospace, monospace",
+                  fontWeight: 600,
+                  color: "#94a3b8",
+                  letterSpacing: "0.08em",
+                }}
+              >
+                EMPTY SLOT
+              </span>
+            ) : null}
           </div>
         ))}
       </div>
@@ -1946,6 +1987,43 @@ export function LabelsStudioPage() {
               </div>
             </div>
 
+            {cfg.layoutMode === "sheet" && previewTab === "sheet" && sheetCount > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-noc-bg/80 px-3 py-1.5 text-[11px]">
+                <span className="font-mono text-slate-300">
+                  {printCount} {mode === "devices" ? "device" : "cable"}
+                  {printCount === 1 ? "" : "s"} →{" "}
+                  <strong className="text-cyan-300">
+                    {sheetCount} page{sheetCount === 1 ? "" : "s"}
+                  </strong>
+                  {emptySlotsOnLastSheet > 0 && (
+                    <span className="text-amber-300">
+                      {" "}
+                      ({emptySlotsOnLastSheet} empty slot{emptySlotsOnLastSheet === 1 ? "" : "s"} on
+                      P{sheetCount})
+                    </span>
+                  )}
+                </span>
+                {sheetCount > 1 && (
+                  <div className="flex items-center gap-1">
+                    {activeSheets.map((_, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setPreviewSheetIdx(i)}
+                        className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
+                          safeSheetIdx === i
+                            ? "border-cyan-500/60 bg-cyan-500/20 text-cyan-200"
+                            : "border-slate-700 bg-noc-surface text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        P{i + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex justify-center overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/90 p-4">
               {cfg.layoutMode === "sheet" && previewTab === "sheet" ? (
                 printCount > 0 ? (
@@ -1964,8 +2042,8 @@ export function LabelsStudioPage() {
                       }}
                     >
                       {mode === "devices"
-                        ? renderSheetGrid(deviceSheets[0] || [], true, true)
-                        : renderSheetGrid(cableSheets[0] || [], false, true)}
+                        ? renderSheetGrid(deviceSheets[safeSheetIdx] || [], true, true)
+                        : renderSheetGrid(cableSheets[safeSheetIdx] || [], false, true)}
                     </div>
                   </div>
                 ) : (
@@ -2003,12 +2081,12 @@ export function LabelsStudioPage() {
           ? mode === "devices"
             ? deviceSheets.map((sheetItems, idx) => (
                 <div key={`dev-sheet-${idx}`} className="tsc-label-sheet">
-                  {renderSheetGrid(sheetItems, true, cfg.repeatToFillSheet)}
+                  {renderSheetGrid(sheetItems, true, false)}
                 </div>
               ))
             : cableSheets.map((sheetItems, idx) => (
                 <div key={`cab-sheet-${idx}`} className="tsc-label-sheet">
-                  {renderSheetGrid(sheetItems, false, cfg.repeatToFillSheet)}
+                  {renderSheetGrid(sheetItems, false, false)}
                 </div>
               ))
           : mode === "devices"
